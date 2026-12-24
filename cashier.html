@@ -5,6 +5,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>小辰中式餐厅 - 员工收银</title>
+<script src="config.js"></script>
+<script src="supabase.js"></script>
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#f4f4f7;font-family:Arial,sans-serif;color:#29243a}
@@ -15,6 +17,9 @@ button{border:0;border-radius:8px;padding:11px 15px;background:#6241a3;color:whi
 .paid{background:#16834c}
 .order{border-bottom:1px solid #eee;padding:12px 0}
 .price{font-weight:bold;color:#7046bd}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.stat{background:white;padding:13px;border-radius:10px}
+@media(max-width:420px){.stats{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -23,47 +28,111 @@ button{border:0;border-radius:8px;padding:11px 15px;background:#6241a3;color:whi
 <p>员工收银管理系统</p>
 </header>
 <main>
-<div class="card">
-<h3>📊 收银统计</h3>
-<p>订单总数：<b id="count">0</b></p>
-<p>已收款：<b id="revenue">฿0</b></p>
-<p>待收款：<b id="pending">฿0</b></p>
-<button onclick="loadOrders()">刷新订单</button>
+
+<div class="stats">
+<div class="stat">订单总数<h2 id="count">0</h2></div>
+<div class="stat">已收款<h2 id="revenue">฿0</h2></div>
+<div class="stat">待收款<h2 id="pending">฿0</h2></div>
 </div>
 
 <h3>📋 顾客订单</h3>
+<button onclick="loadOrders()">刷新订单</button>
+<div id="message"></div>
 <div id="orders"></div>
-</main>
-<script>
-function loadOrders(){
-let orders=JSON.parse(localStorage.getItem("restaurant_orders")||"[]");
-let revenue=0,pending=0;
-document.getElementById("count").innerText=orders.length;
 
-document.getElementById("orders").innerHTML=orders.length?
-orders.map((o,i)=>{
-if(o.status==="paid")revenue+=o.total;
-else pending+=o.total;
-return `<div class="card">
-<h3>桌号：${o.table}</h3>
-<p>订单：${i+1}</p>
-${o.items.map(x=>`<div class="order">${x.name} × ${x.quantity} <span class="price">฿${x.price*x.quantity}</span></div>`).join("")}
-<p class="price">总金额：฿${o.total}</p>
-<p>状态：${o.status==="paid"?"已收款":"待收款"}</p>
-${o.status==="paid"?"":`<button class="paid" onclick="pay(${i})">确认收款</button>`}
-</div>`;
-}).join(""):"<p>暂无订单</p>";
+</main>
+
+<script>
+async function waitForSupabase(){
+for(let i=0;i<100;i++){
+if(window.supabaseClient)return true;
+await new Promise(r=>setTimeout(r,200));
+}
+return false;
+}
+
+async function loadOrders(){
+const box=document.getElementById("orders");
+const message=document.getElementById("message");
+box.innerHTML="正在读取订单...";
+message.innerText="";
+
+try{
+if(!await waitForSupabase())throw new Error("数据库连接失败");
+
+const {data,error}=await window.supabaseClient
+.from("restaurant_orders")
+.select("*")
+.order("created_at",{ascending:false});
+
+if(error)throw error;
+
+let revenue=0,pending=0;
+document.getElementById("count").innerText=data.length;
+
+data.forEach(o=>{
+if(o.status==="paid")revenue+=Number(o.total);
+else pending+=Number(o.total);
+});
 
 document.getElementById("revenue").innerText="฿"+revenue;
 document.getElementById("pending").innerText="฿"+pending;
+
+if(!data.length){
+box.innerHTML="<p>暂无订单</p>";
+return;
 }
-function pay(i){
-let orders=JSON.parse(localStorage.getItem("restaurant_orders")||"[]");
-orders[i].status="paid";
-localStorage.setItem("restaurant_orders",JSON.stringify(orders));
-loadOrders();
+
+box.innerHTML=data.map(o=>`
+<div class="card">
+<h3>桌号：${escapeHTML(o.table_number)}</h3>
+<p>订单编号：${o.id}</p>
+${(o.items||[]).map(x=>`
+<div class="order">
+${escapeHTML(x.name)} × ${Number(x.quantity)}
+<span class="price">฿${Number(x.price)*Number(x.quantity)}</span>
+</div>`).join("")}
+<p class="price">总金额：฿${Number(o.total)}</p>
+<p>状态：${o.status==="paid"?"已收款":"待收款"}</p>
+${o.status==="paid"?"":`
+<button class="paid" onclick="pay(${Number(o.id)})">
+确认收款
+</button>`}
+</div>
+`).join("");
+
+}catch(error){
+console.error(error);
+box.innerHTML="读取失败："+escapeHTML(error.message);
 }
+}
+
+function escapeHTML(value){
+return String(value??"").replace(/[&<>"']/g,c=>({
+"&":"&amp;","<":"&lt;",">":"&gt;",
+'"':"&quot;","'":"&#39;"
+}[c]));
+}
+
+async function pay(id){
+if(!confirm("确认该订单已经收到款项吗？"))return;
+try{
+const {error}=await window.supabaseClient
+.from("restaurant_orders")
+.update({status:"paid"})
+.eq("id",id)
+.eq("status","pending");
+
+if(error)throw error;
+alert("收款状态已更新");
 loadOrders();
+}catch(error){
+alert("操作失败："+error.message);
+}
+}
+
+loadOrders();
+setInterval(loadOrders,15000);
 </script>
 </body>
 </html>
