@@ -17,11 +17,13 @@ main{max-width:700px;margin:auto;padding:15px}
 .card h3{font-size:16px}
 .price{color:#7046bd;font-weight:bold}
 input{padding:13px;border:1px solid #ddd;border-radius:9px;width:100%;margin:8px 0 15px}
-button{border:0;border-radius:8px;padding:11px 15px;background:#6241a3;color:white;font-weight:bold}
-.item{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid #eee}
+button{border:0;border-radius:8px;padding:11px 15px;background:#6241a3;color:white;font-weight:bold;cursor:pointer}
+button:disabled{opacity:.5}
+.item{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid #eee;gap:10px}
 .total{font-size:21px;font-weight:bold;color:#6241a3}
 .submit{width:100%;padding:15px;margin-top:12px}
-#message{padding:10px;color:#39256f}
+#message{padding:10px;color:#39256f;white-space:pre-wrap}
+.empty{background:white;padding:20px;border-radius:12px;grid-column:1/-1;text-align:center;color:#777}
 @media(max-width:360px){.grid{grid-template-columns:1fr}}
 </style>
 </head>
@@ -35,143 +37,194 @@ button{border:0;border-radius:8px;padding:11px 15px;background:#6241a3;color:whi
 <h3>📍 请填写桌号</h3>
 <input id="table" placeholder="请输入桌号，例如：08">
 
+<div style="display:flex;justify-content:space-between;align-items:center">
 <h3>🍽️ 今日菜单</h3>
-<div class="grid" id="menu"></div>
+<button id="refreshMenu" type="button">刷新菜单</button>
+</div>
 
+<div class="grid" id="menu">
+<div class="empty">正在连接餐厅菜单……</div>
+</div>
+
+<br>
 <div class="cart">
 <h3>🛒 我的购物车</h3>
 <div id="cart">暂未选择菜品</div>
-<p class="total">总计：฿<span id="total">0</span></p>
-<button class="submit" id="submit" onclick="submitOrder()">确认提交订单</button>
+<p class="total">总计：฿<span id="total">0.00</span></p>
+<button class="submit" id="submit" type="button">确认提交订单</button>
 <p id="message"></p>
 </div>
 </main>
 
 <script>
-const dishes=[
-{name:"宫保鸡丁",price:120,emoji:"🍗"},
-{name:"扬州炒饭",price:80,emoji:"🍚"},
-{name:"牛肉面",price:100,emoji:"🍜"},
-{name:"糖醋排骨",price:150,emoji:"🥢"},
-{name:"麻婆豆腐",price:90,emoji:"🥘"},
-{name:"蛋炒饭",price:70,emoji:"🍳"},
-{name:"红烧肉",price:160,emoji:"🥩"},
-{name:"酸辣汤",price:60,emoji:"🍲"}
-];
+let dishes = [];
+let cart = {};
 
-let cart={};
-
-function renderMenu(){
-document.getElementById("menu").innerHTML=dishes.map((d,i)=>`
-<div class="card">
-<div style="font-size:30px">${d.emoji}</div>
-<h3>${d.name}</h3>
-<p class="price">฿${d.price}</p>
-<button onclick="add(${i})">加入购物车 +</button>
-</div>`).join("");
-}
-
-function add(i){
-let d=dishes[i];
-cart[d.name]=(cart[d.name]||0)+1;
-renderCart();
-}
-
-function change(name,n){
-cart[name]+=n;
-if(cart[name]<=0)delete cart[name];
-renderCart();
-}
-
-function renderCart(){
-let names=Object.keys(cart);
-let total=0;
-if(!names.length){
-document.getElementById("cart").innerText="暂未选择菜品";
-}else{
-document.getElementById("cart").innerHTML=names.map(name=>{
-let d=dishes.find(x=>x.name===name);
-total+=d.price*cart[name];
-return `<div class="item">
-<span>${d.name}<br>฿${d.price} × ${cart[name]}</span>
-<span>
-<button onclick="change('${d.name}',-1)">−</button>
-<button onclick="change('${d.name}',1)">+</button>
-</span>
-</div>`;
-}).join("");
-}
-document.getElementById("total").innerText=total;
+function escapeHTML(value){
+  return String(value ?? "").replace(/[&<>"']/g,c=>({
+    "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+  }[c]));
 }
 
 async function waitForSupabase(){
-for(let i=0;i<100;i++){
-if(window.supabaseClient)return true;
-await new Promise(resolve=>setTimeout(resolve,200));
+  for(let i=0;i<100;i++){
+    if(window.supabaseClient)return true;
+    await new Promise(resolve=>setTimeout(resolve,200));
+  }
+  return false;
 }
-return false;
+
+async function loadMenu(){
+  const box=document.getElementById("menu");
+  box.innerHTML='<div class="empty">正在加载菜单……</div>';
+
+  try{
+    const ready=await waitForSupabase();
+    if(!ready)throw new Error("数据库连接失败，请检查配置文件");
+
+    const {data,error}=await window.supabaseClient
+      .from("restaurant_menu")
+      .select("id,name,price,emoji")
+      .eq("available",true)
+      .order("id",{ascending:true});
+
+    if(error)throw error;
+
+    dishes=data||[];
+    renderMenu();
+    renderCart();
+
+  }catch(error){
+    console.error(error);
+    box.innerHTML='<div class="empty">菜单加载失败：'+escapeHTML(error.message)+'</div>';
+  }
+}
+
+function renderMenu(){
+  const box=document.getElementById("menu");
+
+  if(!dishes.length){
+    box.innerHTML='<div class="empty">目前暂无上架菜品，请稍后再来。</div>';
+    return;
+  }
+
+  box.innerHTML=dishes.map((d,i)=>`
+    <div class="card">
+      <div style="font-size:30px">${escapeHTML(d.emoji||"🍜")}</div>
+      <h3>${escapeHTML(d.name)}</h3>
+      <p class="price">฿${Number(d.price).toFixed(2)}</p>
+      <button type="button" onclick="add(${i})">加入购物车 +</button>
+    </div>
+  `).join("");
+}
+
+function add(i){
+  const d=dishes[i];
+  if(!d)return;
+  cart[d.id]=(cart[d.id]||0)+1;
+  renderCart();
+}
+
+function change(id,n){
+  if(!cart[id])return;
+  cart[id]+=n;
+  if(cart[id]<=0)delete cart[id];
+  renderCart();
+}
+
+function renderCart(){
+  const names=Object.keys(cart);
+  const box=document.getElementById("cart");
+  let total=0;
+
+  if(!names.length){
+    box.innerText="暂未选择菜品";
+  }else{
+    box.innerHTML=names.map(id=>{
+      const d=dishes.find(x=>String(x.id)===String(id));
+      if(!d)return "";
+      const quantity=cart[id];
+      total+=Number(d.price)*quantity;
+
+      return `<div class="item">
+        <span>${escapeHTML(d.name)}<br>฿${Number(d.price).toFixed(2)} × ${quantity}</span>
+        <span>
+          <button type="button" onclick="change('${id}',-1)">−</button>
+          <button type="button" onclick="change('${id}',1)">+</button>
+        </span>
+      </div>`;
+    }).join("");
+  }
+
+  document.getElementById("total").innerText=total.toFixed(2);
 }
 
 async function submitOrder(){
-const table=document.getElementById("table").value.trim();
-const message=document.getElementById("message");
-const button=document.getElementById("submit");
+  const table=document.getElementById("table").value.trim();
+  const message=document.getElementById("message");
+  const button=document.getElementById("submit");
 
-if(!table){
-alert("请填写桌号！");
-return;
+  if(!table){
+    alert("请填写桌号！");
+    return;
+  }
+
+  if(!Object.keys(cart).length){
+    alert("请先选择菜品！");
+    return;
+  }
+
+  button.disabled=true;
+  message.innerText="正在提交订单……";
+
+  try{
+    const ready=await waitForSupabase();
+    if(!ready)throw new Error("数据库连接失败");
+
+    const items=Object.keys(cart).map(id=>{
+      const dish=dishes.find(d=>String(d.id)===String(id));
+      if(!dish)throw new Error("有菜品已从菜单移除，请刷新菜单后重新选择");
+
+      return {
+        menu_id:dish.id,
+        name:dish.name,
+        price:Number(dish.price),
+        quantity:cart[id]
+      };
+    });
+
+    const total=items.reduce((sum,item)=>
+      sum+item.price*item.quantity,0);
+
+    const {error}=await window.supabaseClient
+      .from("restaurant_orders")
+      .insert({
+        table_number:table,
+        items:items,
+        total:total,
+        status:"pending"
+      });
+
+    if(error)throw error;
+
+    alert("订单提交成功！请等待服务员确认。");
+    cart={};
+    renderCart();
+    document.getElementById("table").value="";
+    message.innerText="订单已成功发送到餐厅数据库。";
+
+  }catch(error){
+    console.error(error);
+    message.innerText="提交失败："+(error.message||"请检查数据库权限");
+  }finally{
+    button.disabled=false;
+  }
 }
-if(!Object.keys(cart).length){
-alert("请先选择菜品！");
-return;
-}
 
-button.disabled=true;
-message.innerText="正在连接数据库...";
+document.getElementById("submit").addEventListener("click",submitOrder);
+document.getElementById("refreshMenu").addEventListener("click",loadMenu);
 
-try{
-const ready=await waitForSupabase();
-if(!ready)throw new Error("数据库连接失败，请检查网络和配置");
-
-const items=Object.keys(cart).map(name=>{
-const dish=dishes.find(d=>d.name===name);
-return {
-name:name,
-price:dish.price,
-quantity:cart[name]
-};
-});
-
-const total=items.reduce((sum,item)=>
-sum+item.price*item.quantity,0);
-
-const {error}=await window.supabaseClient
-.from("restaurant_orders")
-.insert({
-table_number:table,
-items:items,
-total:total,
-status:"pending"
-});
-
-if(error)throw error;
-
-alert("订单提交成功！请等待服务员确认。");
-cart={};
-renderCart();
-document.getElementById("table").value="";
-message.innerText="订单已成功发送到餐厅数据库。";
-
-}catch(error){
-console.error(error);
-message.innerText="提交失败："+(error.message||"请检查数据库配置和权限");
-}finally{
-button.disabled=false;
-}
-}
-
-renderMenu();
-renderCart();
+loadMenu();
 </script>
 </body>
 </html>
