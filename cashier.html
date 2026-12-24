@@ -1,0 +1,69 @@
+
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>小辰中式餐厅 - 员工收银</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f4f7;font-family:Arial,sans-serif;color:#29243a}
+header{background:#39256f;color:white;padding:22px}
+main{max-width:850px;margin:auto;padding:16px}
+.card{background:white;padding:17px;border-radius:13px;margin:12px 0}
+button{border:0;border-radius:8px;padding:11px 15px;background:#6241a3;color:white;font-weight:bold}
+.paid{background:#16834c}
+.order{border-bottom:1px solid #eee;padding:12px 0}
+.price{font-weight:bold;color:#7046bd}
+</style>
+</head>
+<body>
+<header>
+<h2>🧾 小辰中式餐厅</h2>
+<p>员工收银管理系统</p>
+</header>
+<main>
+<div class="card">
+<h3>📊 收银统计</h3>
+<p>订单总数：<b id="count">0</b></p>
+<p>已收款：<b id="revenue">฿0</b></p>
+<p>待收款：<b id="pending">฿0</b></p>
+<button onclick="loadOrders()">刷新订单</button>
+</div>
+
+<h3>📋 顾客订单</h3>
+<div id="orders"></div>
+</main>
+<script>
+function loadOrders(){
+let orders=JSON.parse(localStorage.getItem("restaurant_orders")||"[]");
+let revenue=0,pending=0;
+document.getElementById("count").innerText=orders.length;
+
+document.getElementById("orders").innerHTML=orders.length?
+orders.map((o,i)=>{
+if(o.status==="paid")revenue+=o.total;
+else pending+=o.total;
+return `<div class="card">
+<h3>桌号：${o.table}</h3>
+<p>订单：${i+1}</p>
+${o.items.map(x=>`<div class="order">${x.name} × ${x.quantity} <span class="price">฿${x.price*x.quantity}</span></div>`).join("")}
+<p class="price">总金额：฿${o.total}</p>
+<p>状态：${o.status==="paid"?"已收款":"待收款"}</p>
+${o.status==="paid"?"":`<button class="paid" onclick="pay(${i})">确认收款</button>`}
+</div>`;
+}).join(""):"<p>暂无订单</p>";
+
+document.getElementById("revenue").innerText="฿"+revenue;
+document.getElementById("pending").innerText="฿"+pending;
+}
+function pay(i){
+let orders=JSON.parse(localStorage.getItem("restaurant_orders")||"[]");
+orders[i].status="paid";
+localStorage.setItem("restaurant_orders",JSON.stringify(orders));
+loadOrders();
+}
+loadOrders();
+</script>
+</body>
+</html>
