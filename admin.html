@@ -1,0 +1,126 @@
+
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>小辰中式餐厅 - 老板管理后台</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f4f7;color:#29243a;font-family:Arial,sans-serif}
+header{background:#39256f;color:white;padding:22px}
+main{max-width:950px;margin:auto;padding:16px}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.card{background:white;padding:17px;border-radius:13px;margin-bottom:12px}
+.number{font-size:25px;font-weight:bold;color:#7046bd}
+button{border:0;border-radius:8px;padding:10px 14px;background:#6241a3;color:white;font-weight:bold}
+input{padding:11px;border:1px solid #ddd;border-radius:8px;width:100%;margin:6px 0}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid #eee}
+.danger{background:#c43d48}
+@media(max-width:420px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+<h2>📊 小辰中式餐厅</h2>
+<p>老板管理后台 · ADMIN PANEL</p>
+</header>
+<main>
+
+<h3>经营数据</h3>
+<div class="grid">
+<div class="card">
+<p>订单总数</p>
+<div class="number" id="orders">0</div>
+</div>
+<div class="card">
+<p>营业收入</p>
+<div class="number" id="revenue">฿0</div>
+</div>
+<div class="card">
+<p>待收款</p>
+<div class="number" id="pending">฿0</div>
+</div>
+<div class="card">
+<p>已完成订单</p>
+<div class="number" id="paid">0</div>
+</div>
+</div>
+
+<div class="card">
+<h3>🍜 菜品管理</h3>
+<input id="name" placeholder="菜品名称">
+<input id="price" type="number" placeholder="菜品价格">
+<button onclick="addDish()">添加菜品</button>
+<div id="dishes"></div>
+</div>
+
+<div class="card">
+<h3>🧾 订单管理</h3>
+<button onclick="refresh()">刷新数据</button>
+<div id="orderList"></div>
+</div>
+
+<div class="card">
+<h3>⚙️ 餐厅设置</h3>
+<p>餐厅名称：小辰中式餐厅</p>
+<p>营业货币：泰铢 THB</p>
+<p>系统版本：1.0</p>
+</div>
+
+</main>
+<script>
+let dishes=JSON.parse(localStorage.getItem("restaurant_dishes")||"null")||[
+{name:"宫保鸡丁",price:120},
+{name:"扬州炒饭",price:80},
+{name:"牛肉面",price:100},
+{name:"糖醋排骨",price:150}
+];
+
+function saveDishes(){
+localStorage.setItem("restaurant_dishes",JSON.stringify(dishes));
+renderDishes();
+}
+function addDish(){
+let n=document.getElementById("name").value.trim();
+let p=Number(document.getElementById("price").value);
+if(!n||p<=0)return alert("请填写正确的菜品和价格");
+dishes.push({name:n,price:p});
+saveDishes();
+document.getElementById("name").value="";
+document.getElementById("price").value="";
+}
+function removeDish(i){
+if(!confirm("确定删除这个菜品吗？"))return;
+dishes.splice(i,1);
+saveDishes();
+}
+function renderDishes(){
+document.getElementById("dishes").innerHTML=dishes.map((d,i)=>`
+<div class="row">
+<span>${d.name} · ฿${d.price}</span>
+<button class="danger" onclick="removeDish(${i})">删除</button>
+</div>`).join("");
+}
+function refresh(){
+let list=JSON.parse(localStorage.getItem("restaurant_orders")||"[]");
+let revenue=0,pending=0,paid=0;
+list.forEach(o=>{
+if(o.status==="paid"){revenue+=o.total;paid++}
+else pending+=o.total;
+});
+document.getElementById("orders").innerText=list.length;
+document.getElementById("revenue").innerText="฿"+revenue;
+document.getElementById("pending").innerText="฿"+pending;
+document.getElementById("paid").innerText=paid;
+document.getElementById("orderList").innerHTML=list.length?
+list.map((o,i)=>`
+<div class="row">
+<span>桌号 ${o.table} · ฿${o.total} · ${o.status==="paid"?"已收款":"待收款"}</span>
+</div>`).join(""):"暂无订单";
+}
+renderDishes();
+refresh();
+</script>
+</body>
+</html>
